@@ -20,7 +20,7 @@ docker run -d --name google-messages-bridge --restart unless-stopped \
   --security-opt seccomp="$PWD/browser-seccomp.json" \
   --shm-size 256m --pids-limit 380 --memory 2g \
   --mount "type=bind,source=$PWD/bridge-state,target=/state" \
-  elgon2003/google-messages-browser-bridge:0.1.0
+  elgon2003/google-messages-browser-bridge:0.1.1
 ```
 
 Use the published digest for managed deployments. The container requires Linux

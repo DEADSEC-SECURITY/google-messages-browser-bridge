@@ -147,24 +147,25 @@ class Browser:
         async with self.lock:
             if self.pairing_window() or not self.ready or self.store.generation() != generation:
                 raise Unavailable("The current pairing is unavailable")
-            snapshot = await self.open_chat(chat)
-            if direct_recipient(snapshot) != recipient:
-                raise Unavailable("The recipient could not be verified in Google Messages")
-            wrapper = self.page.locator("mw-conversation-container")
-            composer = wrapper.locator("textarea:visible, [contenteditable=true][role=textbox]:visible")
-            if await composer.count() != 1:
-                raise Unavailable("The composer is unavailable")
-            occupied = await composer.evaluate("(node) => (node.value ?? node.textContent).trim()")
-            if occupied:
-                raise Unavailable("The conversation already has a draft")
-            await composer.fill(text, timeout=2_000)
-            button = wrapper.get_by_role("button", name=re.compile(r"^Send(?: (?:SMS|RCS|message))?$", re.I))
-            if (await button.count() != 1 or not await button.is_enabled()
-                    or self.current_chat() != chat or self.store.generation() != generation
-                    or direct_recipient(await self.snapshot()) != recipient):
-                if self.current_chat() == chat:
-                    await composer.fill("", timeout=2_000)
-                raise Unavailable("The Google Messages send controls did not match")
+            async with asyncio.timeout(8):
+                snapshot = await self.open_chat(chat)
+                if direct_recipient(snapshot) != recipient:
+                    raise Unavailable("The recipient could not be verified in Google Messages")
+                wrapper = self.page.locator("mw-conversation-container")
+                composer = wrapper.locator("textarea:visible, [contenteditable=true][role=textbox]:visible")
+                if await composer.count() != 1:
+                    raise Unavailable("The composer is unavailable")
+                occupied = await composer.evaluate("(node) => (node.value ?? node.textContent).trim()")
+                if occupied:
+                    raise Unavailable("The conversation already has a draft")
+                await composer.fill(text, timeout=2_000)
+                button = wrapper.get_by_role("button", name=re.compile(r"^Send(?: (?:SMS|RCS|message))?$", re.I))
+                if (await button.count() != 1 or not await button.is_enabled()
+                        or self.current_chat() != chat or self.store.generation() != generation
+                        or direct_recipient(await self.snapshot()) != recipient):
+                    if self.current_chat() == chat:
+                        await composer.fill("", timeout=2_000)
+                    raise Unavailable("The Google Messages send controls did not match")
             before = {item["id"] for item in snapshot["messages"]}
             await button.click(timeout=2500)
             for _ in range(12):
