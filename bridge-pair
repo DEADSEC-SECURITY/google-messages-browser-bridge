@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 set -eu
 umask 077
 state=${BRIDGE_STATE:-/state}
@@ -11,12 +11,14 @@ touch "$run/pairing.active"
 
 vnc=
 web=
+# Invoked by the EXIT trap below.
+# shellcheck disable=SC2329
 cleanup() {
   [ -z "$web" ] || kill "$web" 2>/dev/null || true
   [ -z "$vnc" ] || kill "$vnc" 2>/dev/null || true
   rm -f "$run/pair.sock" "$run/pairing.active"
 }
-trap cleanup EXIT
+trap 'cleanup' EXIT
 trap 'exit 0' HUP INT TERM
 
 ulimit -n 4096
@@ -25,7 +27,7 @@ vnc=$!
 /usr/bin/websockify --web=/usr/share/novnc --unix-listen="$run/pair.sock" \
     --unix-listen-mode=0600 127.0.0.1:5900 >/dev/null 2>&1 &
 web=$!
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
+for _ in 1 2 3 4 5 6 7 8 9 10; do
   if [ -S "$run/pair.sock" ] && kill -0 "$vnc" && kill -0 "$web"; then
     echo 'Private Google Messages pairing screen ready for 15 minutes'
     timeout 900 tail --pid="$web" --follow /dev/null & wait "$!" || true
