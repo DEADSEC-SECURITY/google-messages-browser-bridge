@@ -2,10 +2,13 @@
   const byText = node => node?.innerText?.trim() || node?.textContent?.trim() || "";
   const chat = document.querySelector("mw-conversation-container");
   const header = chat?.querySelector("mws-header");
-  const list = document.querySelector("mws-conversation-list, mw-conversations-list, mw-main-nav");
+  const inboxList = document.querySelector("nav.conversation-list, mws-conversation-list, mw-conversations-list, mw-main-nav");
+  const archive = document.querySelector("mw-archived-conversations");
+  const archived = Boolean(archive?.getClientRects().length);
+  const list = archived ? archive : inboxList;
   const inbox = /^(\/web\/(?:u\/[0-9]+\/)?conversations)(?:\/[A-Za-z0-9_.:-]{1,120})?\/?$/
     .exec(location.pathname)?.[1];
-  const threads = Array.from(document.querySelectorAll("a[href]"), anchor => {
+  const threads = Array.from(list?.querySelectorAll("a[href]") || [], anchor => {
     const to = new URL(anchor.href);
     if (to.origin !== location.origin || to.search || to.hash || chat?.contains(anchor)) return null;
     if (!inbox || !to.pathname.startsWith(inbox + "/")) return null;
@@ -19,7 +22,11 @@
     const time = wrapper.querySelector("time[datetime]")?.getAttribute("datetime") || "";
     let stamp = time ? Date.parse(time) : NaN;
     let sender = "";
+    let sent = false, received = false;
+    const direction = wrapper.getAttribute("is-outgoing");
     for (const label of labels) {
+      sent ||= /\bSent on\b/.test(label);
+      received ||= /\bReceived on\b/.test(label);
       sender ||= /^(.+?)\s+(?:said|sent)\b/.exec(label)?.[1] || "";
       const dates = [...label.matchAll(/\b(?:Sent|Received) on ([^.]+)\.(?:\s|$)/g)];
       const date = dates.at(-1)?.[1];
@@ -30,7 +37,8 @@
       text: parts.map(byText).filter(Boolean).join("\n"),
       stamp: Number.isFinite(stamp) ? stamp : null,
       sender,
-      outgoing: wrapper.hasAttribute("is-outgoing"),
+      outgoing: direction === "true" ? true : direction === "false" ? false :
+        sent !== received ? sent : null,
     };
   });
   const explicitNumbers = Array.from(header?.querySelectorAll('a[href^="tel:"]') || [],
@@ -42,6 +50,7 @@
     explicit_numbers: explicitNumbers,
     ready: Boolean(inbox) && (threads.length > 0 || Boolean(list)),
     chat_visible: Boolean(chat),
+    archived,
     threads,
     messages,
   };

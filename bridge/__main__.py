@@ -9,7 +9,7 @@ import signal
 from playwright.async_api import Error, async_playwright
 
 from .api import API
-from .browser import Browser, launch
+from .browser import Browser, INBOX, launch
 from .console import Console, OWNER_ID, secure_origin
 from .pairing import Pairing
 from .store import Store
@@ -54,7 +54,12 @@ async def run(state):
     try:
         async with async_playwright() as driver:
             session = await connect(driver, child)
-            page = session.contexts[0].pages[0]
+            context = session.contexts[0]
+            if context.pages:
+                page = context.pages[0]
+            else:
+                page = await context.new_page()
+                await page.goto(INBOX, wait_until="commit", timeout=12_000)
             browser = Browser(page, store)
             async with AsyncExitStack() as servers:
                 await servers.enter_async_context(

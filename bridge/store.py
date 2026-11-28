@@ -10,6 +10,7 @@ import time
 IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,120}")
 NUMBER = re.compile(r"\+[1-9][0-9]{6,14}")
 ROW_KEYS = "MessageID ConversationID SenderName Body TimestampMS IsFromMe".split()
+CURSOR_START = (10**14, chr(127))
 
 
 def number(text):
@@ -37,7 +38,14 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS messages_timeline ON messages(conversation_id,timestamp_ms,message_id);
                 CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER);
+                CREATE TABLE IF NOT EXISTS history_boundaries(
+                    conversation_id TEXT PRIMARY KEY, checked_ms INTEGER NOT NULL
+                );
             """)
+            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+                # Earlier releases interpreted the presence of a direction attribute as outgoing.
+                db.execute("UPDATE messages SET is_from_me=-1")
+                db.execute("PRAGMA user_version=1")
 
     @contextmanager
     def open(self):
@@ -82,20 +90,49 @@ class Store:
                     participants=excluded.participants,heading=excluded.heading,
                     revision=excluded.revision,updated_ms=max(updated_ms,excluded.updated_ms)""",
                 (chat, group, participants, heading, revision, updated))
-            db.executemany("""INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,'sms')""", messages)
+            db.executemany("""INSERT INTO messages VALUES(?,?,?,?,?,?,'sms')
+                ON CONFLICT(conversation_id,message_id) DO UPDATE SET
+                    is_from_me=excluded.is_from_me,sender_name=excluded.sender_name
+                WHERE excluded.is_from_me IN (0,1) AND (
+                    messages.is_from_me<>excluded.is_from_me OR messages.sender_name<>excluded.sender_name
+                )""", (
+                    (identifier, chat_id, sender, body, stamp, -1 if outgoing is None else outgoing)
+                    for identifier, chat_id, sender, body, stamp, outgoing in messages
+                ))
 
-    def conversations(self, limit):
-        sql = """SELECT conversation_id,heading,is_group,participants,updated_ms
-                 FROM conversations ORDER BY updated_ms DESC LIMIT ?"""
+    def history_boundaries(self):
+        cutoff = time.time_ns() // 1_000_000 - 24 * 60 * 60 * 1000
         with self.open() as db:
-            rows = db.execute(sql, (limit,)).fetchall()
+            return {row[0] for row in db.execute(
+                "SELECT conversation_id FROM history_boundaries WHERE checked_ms>=?", (cutoff,))}
+
+    def mark_history_boundary(self, chat):
+        with self.open() as db:
+            db.execute("INSERT OR REPLACE INTO history_boundaries VALUES (?,?)",
+                       (chat, time.time_ns() // 1_000_000))
+
+    def history(self, chat):
+        with self.open() as db:
+            count, oldest, latest, unknown = db.execute(
+                """SELECT count(*),min(timestamp_ms),max(timestamp_ms),count(CASE WHEN is_from_me=-1 THEN 1 END)
+                   FROM messages WHERE conversation_id=?""", (chat,)).fetchone()
+            checked = db.execute("SELECT checked_ms FROM history_boundaries WHERE conversation_id=?", (chat,)).fetchone()
+        return {"archived_messages": count, "oldest_ms": oldest, "latest_ms": latest,
+                "unknown_direction_messages": unknown, "web_boundary_checked_ms": checked[0] if checked else None}
+
+    def conversations(self, limit, before=CURSOR_START[0], before_id=CURSOR_START[1]):
+        sql = """SELECT conversation_id,heading,is_group,participants,updated_ms
+                 FROM conversations WHERE (updated_ms,conversation_id)<(?,?)
+                 ORDER BY updated_ms DESC,conversation_id DESC LIMIT ?"""
+        with self.open() as db:
+            rows = db.execute(sql, (before, before_id, limit)).fetchall()
         return [{"ConversationID": chat, "Name": heading, "DisplayName": heading,
                  "IsGroup": bool(group), "Participants": json.loads(participants),
                  "LastMessageTimestampMS": updated, "source_platform": "sms"}
                 for chat, heading, group, participants, updated in rows]
 
     def messages(self, chat, limit, before, before_id):
-        sql = """SELECT message_id,conversation_id,sender_name,body,timestamp_ms,is_from_me
+        sql = """SELECT message_id,conversation_id,sender_name,body,timestamp_ms,nullif(is_from_me,-1)
                  FROM messages WHERE conversation_id=? AND (timestamp_ms,message_id)<(?,?)
                  ORDER BY timestamp_ms DESC,message_id DESC LIMIT ?"""
         with self.open() as db:
@@ -103,7 +140,7 @@ class Store:
         return [dict(zip(ROW_KEYS, row, strict=True), source_platform="sms") for row in rows]
 
     def search(self, query, limit):
-        sql = """SELECT message_id,conversation_id,sender_name,body,timestamp_ms,is_from_me
+        sql = """SELECT message_id,conversation_id,sender_name,body,timestamp_ms,nullif(is_from_me,-1)
                  FROM messages WHERE instr(casefold(body),?)>0
                  ORDER BY timestamp_ms DESC,message_id DESC LIMIT ?"""
         with self.open() as db:
