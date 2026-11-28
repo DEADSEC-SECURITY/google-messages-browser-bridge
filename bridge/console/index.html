@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Google Messages Bridge</title>
+  <link rel="stylesheet" href="console.css">
+  <script defer src="console.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="service">Google Messages Bridge</p>
+        <h1>Phone pairing</h1>
+      </div>
+      <span id="badge" data-state="checking">Checking connection</span>
+    </header>
+    <section id="overview" class="panel" aria-labelledby="overview-title">
+      <div>
+        <h2 id="overview-title">SMS and RCS session</h2>
+        <p id="summary">Checking the browser session…</p>
+      </div>
+      <button id="start" disabled>Open pairing</button>
+    </section>
+    <section id="session" class="panel" aria-labelledby="session-title" hidden>
+      <div class="session-header">
+        <div>
+          <h2 id="session-title">Pair with Google</h2>
+          <p>Sign in on Google’s page, then match the emoji in Google Messages on your phone.</p>
+        </div>
+        <button id="end" class="secondary">Close pairing</button>
+      </div>
+      <div id="screen">
+        <p id="waiting">Opening Google Messages…</p>
+        <img id="frame" alt="Live Google pairing page. Tap a field to type into it." draggable="false" hidden>
+        <textarea id="input" rows="1" aria-label="Type into the selected Google field"
+                  autocapitalize="off" autocomplete="off" spellcheck="false" hidden></textarea>
+      </div>
+      <p class="footnote">The pairing window closes after 15 minutes.</p>
+    </section>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

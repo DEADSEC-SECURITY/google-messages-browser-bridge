@@ -1,0 +1,44 @@
+:root {
+  color-scheme: dark;
+  --base: #10171b;
+  --surface: #182328;
+  --screen: #111b1f;
+  --line: #34464d;
+  --text: #f2f7f5;
+  --muted: #abbbbb;
+  --accent: #a9e8ca;
+  --accent-ink: #10271f;
+  --warning: #ffd48e;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; background: var(--base); color: var(--text); }
+main { width: min(100% - 2rem, 70rem); margin: clamp(2rem, 8vw, 6rem) auto; }
+header, #overview, .session-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+header { margin-bottom: 1.75rem; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 650; line-height: 1.06; letter-spacing: -.045em; }
+h2 { font-size: 1.1rem; line-height: 1.3; margin-bottom: .35rem; }
+p, .service { color: var(--muted); }
+.service { font-size: .85rem; margin-bottom: .6rem; }
+#badge { border: 1px solid var(--line); color: var(--muted); border-radius: 2rem; padding: .33rem .75rem; font-size: .83rem; white-space: nowrap; }
+#badge[data-state=connected] { color: var(--accent); }
+#badge[data-state=disconnected], #notice { color: var(--warning); }
+.panel { border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1rem, 2.7vw, 1.6rem); background: var(--surface); }
+button {
+  cursor: pointer; border: 1px solid transparent; border-radius: .65rem; color: var(--accent-ink);
+  background: var(--accent); padding: .62rem .95rem; font: inherit; font-weight: 650; white-space: nowrap;
+}
+button:disabled { opacity: .55; cursor: default; }
+button.secondary { border-color: var(--line); color: var(--text); background: transparent; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#screen { position: relative; display: grid; place-content: center; margin: 1rem 0 .65rem; min-height: 12rem; background: var(--screen); border: 1px solid var(--line); border-radius: .65rem; overflow: hidden; }
+#frame { display: block; width: 100%; height: auto; touch-action: none; user-select: none; }
+#frame, #waiting { grid-area: 1 / 1; }
+#input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; padding: 0; border: 0; resize: none; pointer-events: none; }
+#notice { margin-top: .8rem; }
+.footnote { font-size: .83rem; }
+@media (max-width: 34rem) {
+  header, #overview, .session-header { align-items: flex-start; flex-direction: column; }
+}

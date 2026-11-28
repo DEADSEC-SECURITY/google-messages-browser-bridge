@@ -1,0 +1,29 @@
+{
+	admin off
+}
+
+{$BRIDGE_UI_FQDN} {
+	# The pairing session header is private. Avoid request or trace logging here.
+	log_skip
+	route {
+		request_header -X-Authentik-Uid
+		request_header -Authorization
+		reverse_proxy /outpost.goauthentik.io/* {$AUTHENTIK_OUTPOST} {
+			header_up X-Forwarded-Host {$BRIDGE_UI_FQDN}
+			header_up X-Forwarded-Proto https
+		}
+		forward_auth {$AUTHENTIK_OUTPOST} {
+			uri /outpost.goauthentik.io/auth/caddy
+			header_up X-Forwarded-Host {$BRIDGE_UI_FQDN}
+			header_up X-Forwarded-Proto https
+			copy_headers X-Authentik-Uid
+		}
+		@not_owner not header X-Authentik-Uid {$BRIDGE_UI_OWNER_UID}
+		respond @not_owner "Owner access required" 403
+		reverse_proxy unix//run/bridge-ui/ui.sock {
+			header_up Host {$BRIDGE_UI_FQDN}
+			header_up -Cookie
+			header_up -Authorization
+		}
+	}
+}
