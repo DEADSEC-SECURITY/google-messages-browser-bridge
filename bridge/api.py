@@ -5,9 +5,9 @@ import json
 import re
 from urllib.parse import parse_qs, urlsplit
 from .browser import Unavailable
-from .store import IDENTIFIER, number
+from .store import CURSOR_START, IDENTIFIER, number
 
-READ_MESSAGES = re.compile(r"/api/conversations/([A-Za-z0-9_.:-]{1,120})/messages")
+CONVERSATION_READ = re.compile(r"/api/conversations/([A-Za-z0-9_.:-]{1,120})/(messages|history)")
 
 
 class API:
@@ -33,12 +33,19 @@ class API:
                 if not 1 <= len(term) <= 256:
                     raise ValueError
                 return 200, self.store.search(term, limit)
-            if path.path == "/api/conversations":
-                return 200, self.store.conversations(limit)
-            if target := READ_MESSAGES.fullmatch(path.path):
-                before = int(query.get("before", [str(10**14)])[0])
-                before_id = query.get("before_id", [chr(127)])[0]
-                return 200, self.store.messages(target[1], limit, before, before_id)
+            target = CONVERSATION_READ.fullmatch(path.path)
+            if target and target[2] == "history" and not query:
+                return 200, self.store.history(target[1])
+            if path.path == "/api/conversations" or target and target[2] == "messages":
+                before = int(query.get("before", [str(CURSOR_START[0])])[0])
+                before_id = query.get("before_id", [CURSOR_START[1]])[0]
+                if not 0 <= before <= CURSOR_START[0] or (
+                    "before_id" in query and ("before" not in query or not IDENTIFIER.fullmatch(before_id))
+                ):
+                    raise ValueError
+                if target:
+                    return 200, self.store.messages(target[1], limit, before, before_id)
+                return 200, self.store.conversations(limit, before, before_id)
         if method == "POST" and path.path == "/api/send" and not query:
             if not isinstance(data, dict) or set(data) != {"conversation_id", "generation", "recipient", "message"}:
                 raise ValueError

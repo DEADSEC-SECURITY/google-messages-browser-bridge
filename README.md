@@ -86,8 +86,9 @@ process trusted to approve sends.
 | --- | --- | --- |
 | GET | `/health` | Process and rendered inbox readiness |
 | GET | `/pairing` | Current pairing generation for binding approvals |
-| GET | `/api/conversations?limit=30` | Recent locally known threads |
+| GET | `/api/conversations?limit=30&before=…&before_id=…` | Locally known threads with a stable cursor |
 | GET | `/api/conversations/{id}/messages?before=…&before_id=…` | Recent text and a stable history cursor |
+| GET | `/api/conversations/{id}/history` | Count, timestamps, missing direction, and last web boundary check |
 | GET | `/api/search?q=phrase&limit=30` | Case-insensitive archive search |
 | POST | `/api/send` | Direct reply with `conversation_id`, `generation`, `recipient` and `message` |
 
@@ -96,9 +97,14 @@ the selected conversation. A successful result requires a fresh outgoing bubble
 in that conversation. Check the phone after an ambiguous send before trying
 again. The optional application adapter owns human approval and batching.
 
-The bridge polls displayed inbox rows and follows the web UI's history controls.
-Opening a thread for collection can mark it read. Coverage depends on the
-messages, conversations, and timestamps Google renders. Google supports one
+The bridge scrolls through the conversation list, checks Google's Archived
+view, and follows history in each conversation until the web client stops
+showing older messages. It checks incomplete histories again. Opening a thread
+for collection can mark it read. The archive records the last observed web
+boundary for each conversation. A missing boundary means coverage is unverified,
+and an observed boundary describes Google's web client at that time. For
+older bridge data, direction remains unknown until the bridge sees the message
+again and can verify its direction. Google supports one
 active paired computer at a time, and the phone must remain online for live
 activity. Attachments, group sends, account switching within a state directory,
 and full phone backup are outside this release.

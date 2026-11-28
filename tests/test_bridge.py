@@ -30,6 +30,30 @@ class ArchiveTest(unittest.TestCase):
         self.assertFalse((self.store.archive / "watch-start-ms").exists())
         self.assertEqual(self.store.conversations(1)[0]["source_platform"], "sms")
 
+    def test_conversation_pages_keep_ties_and_zero_message_chats(self):
+        for chat in ("alpha", "beta", "empty"):
+            rows = [] if chat == "empty" else [("one", chat, "Person", "Hi", 5000, False)]
+            self.store.record(chat, chat, None, False, "", rows)
+        self.assertEqual([row["ConversationID"] for row in self.store.conversations(1)], ["beta"])
+        self.assertEqual([row["ConversationID"] for row in self.store.conversations(2, 5000, "beta")],
+                         ["alpha", "empty"])
+        self.assertEqual(self.store.conversations(2, 0, "empty"), [])
+
+    def test_migrated_direction_is_unknown_until_verified_from_google(self):
+        self.store.record("chat", "Fixture", None, False, "", [("msg", "chat", "Fixture", "Hello", 1000, True)])
+        with self.store.open() as db:
+            db.execute("PRAGMA user_version=0")
+        self.store = Store(self.store.state)
+        self.assertIsNone(self.store.messages("chat", 1, 4000, "z")[0]["IsFromMe"])
+        self.assertEqual(self.store.history("chat")["unknown_direction_messages"], 1)
+        for direction in (False, None):
+            self.store.record("chat", "Fixture", None, False, "", [("msg", "chat", "Fixture", "Hello", 1000, direction)])
+        self.assertEqual(self.store.messages("chat", 1, 4000, "z")[0]["IsFromMe"], 0)
+        self.assertIsNone(self.store.history("chat")["web_boundary_checked_ms"])
+        self.store.mark_history_boundary("chat")
+        self.assertIn("chat", self.store.history_boundaries())
+        self.assertEqual(self.store.history("chat")["oldest_ms"], 1000)
+
     def test_origin_recipient_and_undated_record(self):
         self.assertTrue(same_origin("https://messages.google.com/web/conversations/13"))
         self.assertFalse(same_origin("https://messages.google.com.example.org/web/conversations/13"))
