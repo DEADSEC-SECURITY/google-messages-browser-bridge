@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 image=$1
-container=$(docker run -d --network none --read-only   --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m   --tmpfs /state:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700   --cap-drop ALL --cap-add SYS_CHROOT --security-opt no-new-privileges   --security-opt apparmor=unconfined --security-opt "seccomp=$PWD/browser-seccomp.json"   --shm-size 192m "$image")
+container=$(docker run -d --network none --read-only   --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m   --tmpfs /state:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700   --cap-drop ALL --cap-add SYS_CHROOT --security-opt no-new-privileges   --security-opt apparmor=unconfined --security-opt "seccomp=$PWD/browser-seccomp.json"   --shm-size 192m -e BRIDGE_DEBUG_START=1 "$image")
 trap 'docker rm -f "$container" >/dev/null' EXIT
 for attempt in $(seq 1 25); do
   if docker exec "$container" python -B -c '

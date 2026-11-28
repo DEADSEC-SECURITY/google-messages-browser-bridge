@@ -25,7 +25,13 @@ jobs:
       - name: Build Linux AMD64
         run: docker build --pull --tag bridge:ci .
       - name: Smoke-test the isolated image
-        run: sh tests/container-smoke.sh bridge:ci
+        run: |
+          # Ubuntu's hosted runner has a global gate even for custom Docker
+          # profiles. The isolated Chromium renderer still uses its user namespace.
+          if test -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sh tests/container-smoke.sh bridge:ci
       - name: Publish an immutable version and commit tag
         if: github.ref_type == 'tag'
         env:

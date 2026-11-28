@@ -1,6 +1,6 @@
 services:
   bridge:
-    image: ${BRIDGE_IMAGE:-elgon2003/google-messages-browser-bridge:0.1.1}
+    image: ${BRIDGE_IMAGE:-elgon2003/google-messages-browser-bridge:0.1.2}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
