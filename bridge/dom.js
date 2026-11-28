@@ -3,10 +3,13 @@
   const chat = document.querySelector("mw-conversation-container");
   const header = chat?.querySelector("mws-header");
   const list = document.querySelector("mws-conversation-list, mw-conversations-list, mw-main-nav");
+  const inbox = /^(\/web\/(?:u\/[0-9]+\/)?conversations)(?:\/[A-Za-z0-9_.:-]{1,120})?\/?$/
+    .exec(location.pathname)?.[1];
   const threads = Array.from(document.querySelectorAll("a[href]"), anchor => {
     const to = new URL(anchor.href);
     if (to.origin !== location.origin || to.search || to.hash || chat?.contains(anchor)) return null;
-    const link = /^\/web\/conversations\/([A-Za-z0-9_.:-]{1,120})$/.exec(to.pathname.replace(/\/$/, ""));
+    if (!inbox || !to.pathname.startsWith(inbox + "/")) return null;
+    const link = /^([A-Za-z0-9_.:-]{1,120})\/?$/.exec(to.pathname.slice(inbox.length + 1));
     if (!link || !anchor.getClientRects().length) return null;
     return {id: link[1], label: byText(anchor), revision: anchor.getAttribute("aria-label") || ""};
   }).filter(Boolean);
@@ -37,7 +40,7 @@
     header_label: header?.getAttribute("aria-label") || "",
     group: Boolean(header?.querySelector("[data-group-conversation]")),
     explicit_numbers: explicitNumbers,
-    ready: location.pathname.startsWith("/web/conversations") && (threads.length > 0 || Boolean(list)),
+    ready: Boolean(inbox) && (threads.length > 0 || Boolean(list)),
     chat_visible: Boolean(chat),
     threads,
     messages,

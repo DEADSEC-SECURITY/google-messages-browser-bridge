@@ -1,10 +1,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
 from bridge.api import API
-from bridge.browser import direct_recipient, records, same_origin, Unavailable
+from bridge.browser import Browser, direct_recipient, records, same_origin, Unavailable
 from bridge.store import Store
 
 
@@ -40,6 +41,37 @@ class ArchiveTest(unittest.TestCase):
         message = {"id": "a", "text": "Sample text", "sender": "", "outgoing": False, "stamp": None}
         self.assertEqual(list(records("c1", value | {"messages": [message]})), [])
         self.assertEqual(list(records("c1", value | {"messages": [message | {"stamp": 123}]}))[0][2], "Human")
+
+
+class BrowserRoutesTest(unittest.IsolatedAsyncioTestCase):
+    async def test_open_chat_preserves_the_active_google_account_route(self):
+        for inbox in ("https://messages.google.com/web/conversations",
+                      "https://messages.google.com/web/u/0/conversations",
+                      "https://messages.google.com/web/u/2/conversations"):
+            with self.subTest(inbox=inbox):
+                page = SimpleNamespace(url=inbox + "/", evaluate=AsyncMock(return_value={}))
+                async def navigate(url, **options):
+                    page.url = url
+                page.goto = AsyncMock(side_effect=navigate)
+                page.locator = lambda _: SimpleNamespace(wait_for=AsyncMock())
+                bridge = Browser(page, None)
+
+                self.assertIsNone(bridge.current_chat())
+                await bridge.open_chat("abc")
+                self.assertEqual(page.url, inbox + "/abc")
+                self.assertEqual(bridge.current_chat(), "abc")
+                await bridge.open_chat("abc")
+                page.goto.assert_awaited_once()
+
+    async def test_open_chat_does_not_navigate_away_from_pairing(self):
+        for url in ("https://messages.google.com/web/u/0/pair",
+                    "https://messages.google.com.example.org/web/u/0/conversations"):
+            with self.subTest(url=url):
+                page = SimpleNamespace(url=url, goto=AsyncMock())
+                bridge = Browser(page, None)
+                with self.assertRaises(Unavailable):
+                    await bridge.open_chat("abc")
+                page.goto.assert_not_awaited()
 
 
 class APITest(unittest.IsolatedAsyncioTestCase):

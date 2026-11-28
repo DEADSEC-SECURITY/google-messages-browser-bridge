@@ -11,9 +11,11 @@ from .store import IDENTIFIER, number
 
 ORIGIN = "https://messages.google.com"
 INBOX = ORIGIN + "/web/conversations"
-CHAT = re.compile(r"/web/conversations/([A-Za-z0-9_.:-]{1,120})/?")
+CONVERSATIONS = re.compile(
+    r"(?P<base>/web/(?:u/[0-9]+/)?conversations)(?:/(?P<chat>[A-Za-z0-9_.:-]{1,120}))?/?"
+)
 DOM = Path(__file__).with_name("dom.js").read_text()
-UNPAIRED = re.compile(r"/(?:web/)?(?:authentication|login|pairing)(?:/|$)")
+UNPAIRED = re.compile(r"/(?:web/(?:u/[0-9]+/)?)?(?:authentication|login|pair|pairing|welcome)(?:/|$)")
 
 
 class Unavailable(RuntimeError):
@@ -61,16 +63,24 @@ class Browser:
             return None
         return await self.page.evaluate(DOM)
 
-    def current_chat(self):
-        if same_origin(self.page.url) and (matched := CHAT.fullmatch(urlsplit(self.page.url).path)):
-            return matched[1]
+    def conversation_route(self):
+        if same_origin(self.page.url):
+            return CONVERSATIONS.fullmatch(urlsplit(self.page.url).path)
         return None
+
+    def current_chat(self):
+        route = self.conversation_route()
+        return route["chat"] if route else None
 
     async def open_chat(self, chat):
         if not IDENTIFIER.fullmatch(chat):
             raise ValueError("Invalid conversation ID")
-        if self.current_chat() != chat:
-            await self.page.goto(INBOX + "/" + chat, wait_until="domcontentloaded", timeout=9_000)
+        route = self.conversation_route()
+        if route is None:
+            raise Unavailable("Google Messages is not displaying its inbox")
+        if route["chat"] != chat:
+            url = ORIGIN + route["base"] + "/" + chat
+            await self.page.goto(url, wait_until="domcontentloaded", timeout=9_000)
         await self.page.locator("mw-conversation-container").wait_for(timeout=7_000)
         if self.current_chat() != chat:
             raise Unavailable("The browser opened a different conversation")
