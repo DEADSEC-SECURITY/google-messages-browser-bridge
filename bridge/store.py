@@ -1,0 +1,112 @@
+"""Private, restart-safe archive and collection cursor."""
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import re
+import sqlite3
+import time
+
+IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,120}")
+NUMBER = re.compile(r"\+[1-9][0-9]{6,14}")
+ROW_KEYS = "MessageID ConversationID SenderName Body TimestampMS IsFromMe".split()
+
+
+def number(text):
+    value = re.sub(r"[().\s-]", "", text or "")
+    return value if NUMBER.fullmatch(value) else None
+
+
+class Store:
+    def __init__(self, state):
+        self.state = Path(state)
+        self.archive = self.state / "archive"
+        self.archive.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with self.open() as db:
+            db.executescript("""
+                PRAGMA journal_mode=DELETE;
+                CREATE TABLE IF NOT EXISTS conversations(
+                    conversation_id TEXT PRIMARY KEY, is_group INTEGER NOT NULL,
+                    source_platform TEXT NOT NULL, participants TEXT NOT NULL,
+                    heading TEXT NOT NULL, revision TEXT NOT NULL, updated_ms INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS messages(
+                    message_id TEXT NOT NULL, conversation_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+                    body TEXT NOT NULL, timestamp_ms INTEGER NOT NULL, is_from_me INTEGER NOT NULL,
+                    source_platform TEXT NOT NULL, PRIMARY KEY(conversation_id,message_id)
+                );
+                CREATE INDEX IF NOT EXISTS messages_timeline ON messages(conversation_id,timestamp_ms,message_id);
+                CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER);
+            """)
+
+    @contextmanager
+    def open(self):
+        db = sqlite3.connect(self.archive / "messages.db", timeout=5)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def generation(self):
+        with self.open() as db:
+            row = db.execute("SELECT generation FROM metadata WHERE id=1").fetchone()
+            return row[0] if row else None
+
+    def set_ready(self, ready):
+        current = self.generation()
+        if (current is not None) == ready:
+            return current
+        stamp = time.time_ns() // 1_000_000 if ready else None
+        marker = self.archive / "watch-start-ms"
+        if stamp is None:
+            marker.unlink(missing_ok=True)
+        else:
+            temporary = marker.with_suffix(".tmp")
+            temporary.write_text(str(stamp), encoding="ascii")
+            temporary.replace(marker)
+        with self.open() as db:
+            db.execute("INSERT OR REPLACE INTO metadata VALUES(1,?)", (stamp,))
+        return stamp
+
+    def revisions(self):
+        with self.open() as db:
+            return dict(db.execute("SELECT conversation_id,revision FROM conversations"))
+
+    def record(self, chat, heading, recipient, group, revision, messages):
+        participants = json.dumps([{"number": recipient}] if recipient and not group else [])
+        updated = max((row[4] for row in messages), default=0)
+        with self.open() as db:
+            db.execute("""INSERT INTO conversations VALUES(?,?,'sms',?,?,?,?)
+                ON CONFLICT(conversation_id) DO UPDATE SET is_group=excluded.is_group,
+                    participants=excluded.participants,heading=excluded.heading,
+                    revision=excluded.revision,updated_ms=max(updated_ms,excluded.updated_ms)""",
+                (chat, group, participants, heading, revision, updated))
+            db.executemany("""INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,'sms')""", messages)
+
+    def conversations(self, limit):
+        sql = """SELECT conversation_id,heading,is_group,participants,updated_ms
+                 FROM conversations ORDER BY updated_ms DESC LIMIT ?"""
+        with self.open() as db:
+            rows = db.execute(sql, (limit,)).fetchall()
+        return [{"ConversationID": chat, "Name": heading, "DisplayName": heading,
+                 "IsGroup": bool(group), "Participants": json.loads(participants),
+                 "LastMessageTimestampMS": updated, "source_platform": "sms"}
+                for chat, heading, group, participants, updated in rows]
+
+    def messages(self, chat, limit, before, before_id):
+        sql = """SELECT message_id,conversation_id,sender_name,body,timestamp_ms,is_from_me
+                 FROM messages WHERE conversation_id=? AND (timestamp_ms,message_id)<(?,?)
+                 ORDER BY timestamp_ms DESC,message_id DESC LIMIT ?"""
+        with self.open() as db:
+            rows = db.execute(sql, (chat, before, before_id, limit)).fetchall()
+        return [dict(zip(ROW_KEYS, row, strict=True), source_platform="sms") for row in rows]
+
+    def search(self, query, limit):
+        sql = """SELECT message_id,conversation_id,sender_name,body,timestamp_ms,is_from_me
+                 FROM messages WHERE instr(casefold(body),?)>0
+                 ORDER BY timestamp_ms DESC,message_id DESC LIMIT ?"""
+        with self.open() as db:
+            db.create_function("casefold", 1, str.casefold, deterministic=True)
+            rows = db.execute(sql, (query.casefold(), limit)).fetchall()
+        return [dict(zip(ROW_KEYS, row, strict=True), source_platform="sms") for row in rows]

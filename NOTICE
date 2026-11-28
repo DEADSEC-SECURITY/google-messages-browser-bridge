@@ -1,0 +1,6 @@
+browser-seccomp.json is the Playwright Chromium Docker profile from:
+https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json
+
+Playwright is Copyright Microsoft Corporation and licensed under Apache-2.0.
+The Docker default profile underlying it comes from Moby, also Apache-2.0.
+See LICENSE-APACHE-2.0 for the license applicable to this file.

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+umask 077
+state=${BRIDGE_STATE:-/state}
+mkdir -p "$state/run" "$state/home"
+export HOME="$state/home"
+exec xvfb-run --server-num=98 -f "$state/run/Xauthority" \
+    -s '-screen 0 1360x900x24 -nolisten tcp' python -B -m bridge

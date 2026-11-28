@@ -1,0 +1,50 @@
+name: Bridge CI and Docker Hub release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  amd64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the bridge
+        run: |
+          python3 -B -m unittest discover -s tests -v
+          sh -n bridge-start
+          sh -n bridge-pair
+      - name: Build Linux AMD64
+        run: docker build --pull --tag bridge:ci .
+      - name: Smoke-test the isolated image
+        run: sh tests/container-smoke.sh bridge:ci
+      - name: Publish an immutable version and commit tag
+        if: github.ref_type == 'tag'
+        env:
+          DOCKER_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKER_USERNAME: elgon2003
+        run: |
+          set -eu
+          version=${GITHUB_REF_NAME#v}
+          if ! printf '%s\n' "$version" | grep -Ex '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo 'Use a semantic version release tag' >&2
+            exit 1
+          fi
+          repo="$DOCKER_USERNAME/google-messages-browser-bridge"
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$DOCKER_TOKEN" | docker login --username "$DOCKER_USERNAME" --password-stdin
+          docker tag bridge:ci "$repo:$version"
+          docker tag bridge:ci "$repo:sha-$GITHUB_SHA"
+          docker push "$repo:$version"
+          docker push "$repo:sha-$GITHUB_SHA"
+          digest=$(docker buildx imagetools inspect "$repo:$version" --format '{{json .Manifest.Digest}}')
+          printf 'Published: `%s@%s`\n' "$repo" "$(printf '%s' "$digest" | tr -d '"')" >> "$GITHUB_STEP_SUMMARY"

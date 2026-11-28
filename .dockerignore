@@ -1,0 +1,7 @@
+**
+!bridge/
+!bridge/**
+!bridge-pair
+!bridge-start
+!LICENSE
+!browser-seccomp.json
