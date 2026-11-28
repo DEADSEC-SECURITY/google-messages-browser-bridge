@@ -27,6 +27,44 @@ Use the published digest for managed deployments. The container requires Linux
 unprivileged user namespaces and Chromium's sandbox. See the deployment
 examples and the seccomp source attribution in `NOTICE`.
 
+### Web pairing with Authentik
+
+The optional pairing console shows connection status and lets the owner reopen
+Google Messages pairing in a regular browser tab. It opens Google's actual
+sign-in page inside the bridge's browser. Complete Google's phone confirmation
+when prompted. After pairing, the console stops sharing the tab and the bridge
+uses the paired tab for sync in the same browser profile.
+
+1. In Authentik, create a single-application forward-auth proxy provider,
+   set its external host to the console's HTTPS URL, and assign it to an
+   outpost. Give access to the owner. Record the owner's `X-Authentik-Uid`
+   value from Authentik.
+2. Give the bridge and Caddy a dedicated shared socket directory. It must be
+   writable by the bridge's UID and traversable by the shared group. Mount it
+   at `/run/bridge-ui` in both containers, and run Caddy with the bridge's group
+   as a supplementary group. For the default container UID and GID, one host
+   layout is `sudo install -d -m 0750 -o 10001 -g 10001 /srv/bridge-ui`.
+3. Add `BRIDGE_UI_ORIGIN=https://messages.example.com`,
+   `BRIDGE_UI_OWNER_UID=<owner uid>`, and
+   `BRIDGE_UI_SOCKET=/run/bridge-ui/ui.sock` to the bridge's environment.
+   Mount `/srv/bridge-ui` there. The archive and browser profile stay mounted
+   privately in the bridge container.
+4. Set `BRIDGE_UI_FQDN=messages.example.com`, `BRIDGE_UI_OWNER_UID`, and
+   `AUTHENTIK_OUTPOST` for Caddy. Use the
+   [example Caddyfile](examples/authentik/Caddyfile) with Caddy on the Docker
+   host or on the same host as the socket. Use an HTTPS outpost URL when it
+   runs across the network. Open the console's HTTPS URL and select
+   **Open pairing**.
+
+The console opens a single pairing session for up to 15 minutes. The socket
+contains the pairing UI only and must be reachable solely by the trusted
+authenticating proxy. Keep credentials and session frames out of proxy logs.
+Browser control is limited to the Google pairing tab and supported Google
+Account sign-in routes. Sign-in methods that need a security key or passkey
+attached to the browser host may require the local pairing procedure.
+
+### Local pairing fallback
+
 Run `docker exec -it google-messages-bridge bridge-pair` on the Docker host.
 While that command runs, the private noVNC page and WebSocket are available on
 `bridge-state/run/pair.sock`. Forward the socket through trusted SSH using an

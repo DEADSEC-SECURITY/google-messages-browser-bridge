@@ -1,6 +1,7 @@
 """Start the dedicated browser and serve its private API."""
 
 import asyncio
+from contextlib import AsyncExitStack
 import os
 from pathlib import Path
 import signal
@@ -9,6 +10,8 @@ from playwright.async_api import Error, async_playwright
 
 from .api import API
 from .browser import Browser, launch
+from .console import Console, OWNER_ID, secure_origin
+from .pairing import Pairing
 from .store import Store
 
 
@@ -30,6 +33,22 @@ async def run(state):
     (run_dir / "pair.sock").unlink(missing_ok=True)
     api_path = run_dir / "api.sock"
     api_path.unlink(missing_ok=True)
+    ui_origin = os.environ.get("BRIDGE_UI_ORIGIN", "")
+    ui_owner = os.environ.get("BRIDGE_UI_OWNER_UID", "")
+    if ui_origin:
+        secure_origin(ui_origin)
+        if not OWNER_ID.fullmatch(ui_owner):
+            raise ValueError("BRIDGE_UI_OWNER_UID must be a valid Authentik user identifier")
+    ui_path = Path(os.environ.get("BRIDGE_UI_SOCKET", str(run_dir / "ui.sock")))
+    if ui_origin:
+        reserved = {api_path, run_dir / "pair.sock", run_dir / "pair.lock", run_dir / "pairing.active"}
+        if not ui_path.is_absolute() or ui_path.resolve() in {path.resolve() for path in reserved} or ui_path.is_symlink():
+            raise ValueError("BRIDGE_UI_SOCKET must be an absolute path dedicated to the console")
+        if ui_path.exists():
+            if not ui_path.is_socket():
+                raise ValueError("BRIDGE_UI_SOCKET already exists and is not a socket")
+            ui_path.unlink()
+    ui_started = False
     store = Store(state)
     child = await launch(state)
     try:
@@ -37,10 +56,23 @@ async def run(state):
             session = await connect(driver, child)
             page = session.contexts[0].pages[0]
             browser = Browser(page, store)
-            async with await asyncio.start_unix_server(API(browser).serve, api_path, limit=16_384):
+            async with AsyncExitStack() as servers:
+                await servers.enter_async_context(
+                    await asyncio.start_unix_server(API(browser).serve, api_path, limit=16_384)
+                )
                 api_path.chmod(0o600)
+                if ui_origin:
+                    pairing = Pairing(browser, run_dir, (Error, TimeoutError))
+                    await servers.enter_async_context(
+                        await asyncio.start_unix_server(Console(pairing, ui_origin, ui_owner).serve, ui_path, limit=16_384)
+                    )
+                    ui_started = True
+                    ui_path.chmod(0o660)
+                    servers.push_async_callback(pairing.shutdown)
                 while child.returncode is None:
                     try:
+                        if ui_origin:
+                            await pairing.expire()
                         await browser.scan()
                     except (Error, OSError, ValueError):
                         browser.ready = False
@@ -48,6 +80,8 @@ async def run(state):
             raise RuntimeError("Chromium stopped")
     finally:
         api_path.unlink(missing_ok=True)
+        if ui_started and ui_path.is_socket():
+            ui_path.unlink(missing_ok=True)
         if child.returncode is None:
             child.terminate()
             await child.wait()
