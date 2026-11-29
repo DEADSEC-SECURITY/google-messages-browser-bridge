@@ -1,4 +1,4 @@
-name: Bridge CI and Docker Hub release
+name: Bridge CI and GHCR release
 
 on:
   pull_request:
@@ -11,6 +11,9 @@ permissions:
 
 jobs:
   amd64:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -33,10 +36,9 @@ jobs:
           fi
           sh tests/container-smoke.sh bridge:ci
       - name: Publish an immutable version and commit tag
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
-          DOCKER_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          DOCKER_USERNAME: elgon2003
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
           version=${GITHUB_REF_NAME#v}
@@ -44,10 +46,10 @@ jobs:
             echo 'Use a semantic version release tag' >&2
             exit 1
           fi
-          repo="$DOCKER_USERNAME/google-messages-browser-bridge"
+          repo="ghcr.io/deadsec-security/google-messages-browser-bridge"
           export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")"
           trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$DOCKER_TOKEN" | docker login --username "$DOCKER_USERNAME" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker tag bridge:ci "$repo:$version"
           docker tag bridge:ci "$repo:sha-$GITHUB_SHA"
           docker push "$repo:$version"
