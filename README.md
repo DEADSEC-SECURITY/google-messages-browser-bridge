@@ -20,10 +20,10 @@ docker run -d --name google-messages-bridge --restart unless-stopped \
   --security-opt seccomp="$PWD/browser-seccomp.json" \
   --shm-size 256m --pids-limit 380 --memory 2g \
   --mount "type=bind,source=$PWD/bridge-state,target=/state" \
-  elgon2003/google-messages-browser-bridge:0.1.2
+  ghcr.io/deadsec-security/google-messages-browser-bridge:0.1.2
 ```
 
-Use the published digest for managed deployments. The container requires Linux
+The [public GitHub package](https://github.com/users/DEADSEC-SECURITY/packages/container/package/google-messages-browser-bridge) supports anonymous pulls. Use the published digest for managed deployments. The container requires Linux
 unprivileged user namespaces and Chromium's sandbox. See the deployment
 examples and the seccomp source attribution in `NOTICE`.
 
@@ -113,7 +113,8 @@ and full phone backup are outside this release.
 
 Run `python -B -m unittest discover -s tests -v` for local tests. GitHub Actions
 builds and smoke-tests the Linux AMD64 image. A version tag publishes the tested
-image with version and commit tags. Set the registry credential in GitHub Actions
-as `DOCKERHUB_TOKEN`. Roll deployments to an explicitly reviewed digest.
+image to GitHub Container Registry with version and commit tags using the
+repository's built-in `GITHUB_TOKEN`. Roll deployments to an explicitly
+reviewed digest.
 
 Source is available under the MIT license.
