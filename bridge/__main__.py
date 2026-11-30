@@ -55,6 +55,14 @@ async def run(state):
         async with async_playwright() as driver:
             session = await connect(driver, child)
             context = session.contexts[0]
+            crashed = asyncio.Event()
+
+            def watch_page(page):
+                page.on("crash", lambda _: crashed.set())
+
+            context.on("page", watch_page)
+            for page in context.pages:
+                watch_page(page)
             if context.pages:
                 page = context.pages[0]
             else:
@@ -74,7 +82,7 @@ async def run(state):
                     ui_started = True
                     ui_path.chmod(0o660)
                     servers.push_async_callback(pairing.shutdown)
-                while child.returncode is None:
+                while child.returncode is None and session.is_connected() and not crashed.is_set():
                     try:
                         if ui_origin:
                             await pairing.expire()
@@ -82,7 +90,7 @@ async def run(state):
                     except (Error, OSError, ValueError):
                         browser.ready = False
                     await asyncio.sleep(2)
-            raise RuntimeError("Chromium stopped")
+            raise RuntimeError("The bridge browser stopped, disconnected, or crashed")
     finally:
         api_path.unlink(missing_ok=True)
         if ui_started and ui_path.is_socket():

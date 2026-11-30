@@ -21,18 +21,24 @@ let view = null;
 let events = Promise.resolve();
 let composing = false;
 let requestsInQueue = 0;
+let signingIn = false;
 
-function request(path, data, token, currentView) {
+async function request(path, data, token, currentView) {
   const headers = {};
   if (token) headers["X-Pairing-Session"] = token;
   if (currentView) headers["X-Bridge-View"] = currentView;
   if (data !== undefined) headers["Content-Type"] = "application/json";
-  return fetch(path, {
+  const response = await fetch(path, {
     method: data === undefined ? "GET" : "POST",
     body: data === undefined ? undefined : JSON.stringify(data),
-    headers, cache: "no-store", redirect: "error", mode: "same-origin",
+    headers, cache: "no-store", redirect: "manual", mode: "same-origin",
     signal: AbortSignal.timeout(20000),
   });
+  if (response.type === "opaqueredirect" && !signingIn) {
+    signingIn = true;
+    window.location.replace("/");
+  }
+  return response;
 }
 
 function state(label, value) {
@@ -41,7 +47,7 @@ function state(label, value) {
 }
 
 async function refresh() {
-  if (active || overview.hidden || start.dataset.pending) return;
+  if (active || overview.hidden || start.dataset.pending || signingIn) return;
   try {
     const response = await request("status");
     if (!response.ok) throw new Error();
@@ -54,15 +60,15 @@ async function refresh() {
       state("Connected", "connected");
       summary.textContent = "The bridge can see your Google Messages inbox.";
     } else {
-      state("Sign-in required", "disconnected");
+      state("Google pairing needed", "disconnected");
       summary.textContent = "Open pairing to link your Android phone.";
     }
     start.disabled = result.busy;
   } catch {
-    if (active || start.dataset.pending) return;
+    if (active || start.dataset.pending || signingIn) return;
     start.disabled = true;
     state("Unavailable", "disconnected");
-    summary.textContent = "The bridge could not be reached. If your SSO session expired, reload to sign in.";
+    summary.textContent = "The bridge could not be reached. Checking again shortly.";
   }
 }
 
@@ -224,7 +230,7 @@ start.addEventListener("click", async () => {
     end.focus();
     void frames(active);
   } catch {
-    notice.textContent = "Could not open pairing. If your SSO session expired, reload to sign in.";
+    if (!signingIn) notice.textContent = "Could not open Google Messages pairing. Try again in a moment.";
   } finally {
     delete start.dataset.pending;
     if (!active) void refresh();
