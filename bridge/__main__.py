@@ -15,6 +15,18 @@ from .pairing import Pairing
 from .store import Store
 
 
+def container_oom_kills():
+    try:
+        stats = Path("/sys/fs/cgroup/memory.events").read_text()
+    except OSError:
+        return None
+    for line in stats.splitlines():
+        key, _, count = line.partition(" ")
+        if key == "oom_kill":
+            return int(count)
+    return None
+
+
 async def connect(driver, child):
     for _ in range(40):
         if child.returncode is not None:
@@ -50,6 +62,7 @@ async def run(state):
             ui_path.unlink()
     ui_started = False
     store = Store(state)
+    initial_oom_kills = container_oom_kills()
     child = await launch(state)
     try:
         async with async_playwright() as driver:
@@ -83,6 +96,10 @@ async def run(state):
                     ui_path.chmod(0o660)
                     servers.push_async_callback(pairing.shutdown)
                 while child.returncode is None and session.is_connected() and not crashed.is_set():
+                    if initial_oom_kills is not None:
+                        oom_kills = container_oom_kills()
+                        if oom_kills is not None and oom_kills > initial_oom_kills:
+                            raise RuntimeError("The container killed a process after running out of memory")
                     try:
                         if ui_origin:
                             await pairing.expire()
