@@ -54,6 +54,20 @@ class ArchiveTest(unittest.TestCase):
         self.assertIn("chat", self.store.history_boundaries())
         self.assertEqual(self.store.history("chat")["oldest_ms"], 1000)
 
+    def test_inbox_updates_preserve_existing_metadata_and_deduplicate(self):
+        self.store.record("chat", "Known title", "+14155550123", False, "revision", [])
+        text = "Exact incoming text with an ending beyond the preview. " * 40
+        message = {"id": "incoming", "chat": "chat", "stamp": 9000, "text": text, "sender": "Known sender"}
+        for _ in range(2):
+            self.store.record_observed("messages", [message])
+        self.store.record_observed("conversations", [
+            {"chat": "chat", "title": "", "recipient": "", "group": False, "stamp": 7000},
+        ])
+        with self.store.open() as db:
+            self.assertEqual(db.execute("SELECT body,is_from_me FROM messages").fetchall(), [(text, 0)])
+            self.assertEqual(db.execute("SELECT heading,participants,revision,updated_ms FROM conversations").fetchall(),
+                             [("Known title", '[{"number": "+14155550123"}]', "revision", 9000)])
+
     def test_origin_recipient_and_undated_record(self):
         self.assertTrue(same_origin("https://messages.google.com/web/conversations/13"))
         self.assertFalse(same_origin("https://messages.google.com.example.org/web/conversations/13"))
@@ -86,6 +100,27 @@ class BrowserRoutesTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(bridge.current_chat(), "abc")
                 await bridge.open_chat("abc")
                 page.goto.assert_awaited_once()
+
+    async def test_background_scan_returns_to_inbox_without_opening_a_thread(self):
+        main_frame = object()
+        page = SimpleNamespace(url="https://messages.google.com/web/u/2/conversations/old",
+                               main_frame=main_frame, is_closed=lambda: False)
+        async def navigate(url, **options):
+            page.url = url
+        page.goto = AsyncMock(side_effect=navigate)
+        page.evaluate = AsyncMock(return_value={"ready": True})
+        with TemporaryDirectory() as directory:
+            bridge = Browser(page, Store(Path(directory)))
+            await bridge.scan()
+            await bridge.scan()
+            page.goto.assert_awaited_once_with("https://messages.google.com/web/u/2/conversations",
+                                               wait_until="commit", timeout=9000)
+            self.assertIsNone(bridge.current_chat())
+            fixture = {"id": "message", "chat": "chat", "stamp": 1000, "text": "Full text", "sender": ""}
+            bridge.receive({"page": page, "frame": object()}, "messages", [fixture])
+            self.assertEqual(bridge.store.history("chat")["archived_messages"], 0)
+            bridge.receive({"page": page, "frame": main_frame}, "messages", [fixture])
+            self.assertEqual(bridge.store.history("chat")["archived_messages"], 1)
 
     async def test_open_chat_does_not_navigate_away_from_pairing(self):
         for url in ("https://messages.google.com/web/u/0/pair",
