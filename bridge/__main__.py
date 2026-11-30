@@ -15,6 +15,18 @@ from .pairing import Pairing
 from .store import Store
 
 
+def container_oom_kills():
+    try:
+        stats = Path("/sys/fs/cgroup/memory.events").read_text()
+    except OSError:
+        return None
+    for line in stats.splitlines():
+        key, _, count = line.partition(" ")
+        if key == "oom_kill":
+            return int(count)
+    return None
+
+
 async def connect(driver, child):
     for _ in range(40):
         if child.returncode is not None:
@@ -50,11 +62,20 @@ async def run(state):
             ui_path.unlink()
     ui_started = False
     store = Store(state)
+    initial_oom_kills = container_oom_kills()
     child = await launch(state)
     try:
         async with async_playwright() as driver:
             session = await connect(driver, child)
             context = session.contexts[0]
+            crashed = asyncio.Event()
+
+            def watch_page(page):
+                page.on("crash", lambda _: crashed.set())
+
+            context.on("page", watch_page)
+            for page in context.pages:
+                watch_page(page)
             if context.pages:
                 page = context.pages[0]
             else:
@@ -74,7 +95,11 @@ async def run(state):
                     ui_started = True
                     ui_path.chmod(0o660)
                     servers.push_async_callback(pairing.shutdown)
-                while child.returncode is None:
+                while child.returncode is None and session.is_connected() and not crashed.is_set():
+                    if initial_oom_kills is not None:
+                        oom_kills = container_oom_kills()
+                        if oom_kills is not None and oom_kills > initial_oom_kills:
+                            raise RuntimeError("The container killed a process after running out of memory")
                     try:
                         if ui_origin:
                             await pairing.expire()
@@ -82,14 +107,19 @@ async def run(state):
                     except (Error, OSError, ValueError):
                         browser.ready = False
                     await asyncio.sleep(2)
-            raise RuntimeError("Chromium stopped")
+            raise RuntimeError("The bridge browser stopped, disconnected, or crashed")
     finally:
         api_path.unlink(missing_ok=True)
         if ui_started and ui_path.is_socket():
             ui_path.unlink(missing_ok=True)
         if child.returncode is None:
             child.terminate()
-            await child.wait()
+            try:
+                async with asyncio.timeout(5):
+                    await child.wait()
+            except TimeoutError:
+                child.kill()
+                await child.wait()
 
 
 async def main():

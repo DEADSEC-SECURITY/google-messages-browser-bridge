@@ -23,6 +23,7 @@ jobs:
       - name: Test the bridge
         run: |
           python3 -B -m unittest discover -s tests -v
+          node --test tests/test-console.js
           sh -n bridge-start
           sh -n bridge-pair
       - name: Build Linux AMD64
