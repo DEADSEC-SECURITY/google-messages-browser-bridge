@@ -29,7 +29,9 @@ async def crash_page():
     async with async_playwright() as driver:
         browser = await driver.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=3000)
         context = browser.contexts[0]
-        session = await context.new_cdp_session(context.pages[0])
+        page = await context.new_page()
+        await page.set_content("<p>Renderer crash fixture</p>")
+        session = await context.new_cdp_session(page)
         try:
             async with asyncio.timeout(5):
                 await session.send("Page.crash")

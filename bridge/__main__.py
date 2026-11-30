@@ -97,7 +97,12 @@ async def run(state):
             ui_path.unlink(missing_ok=True)
         if child.returncode is None:
             child.terminate()
-            await child.wait()
+            try:
+                async with asyncio.timeout(5):
+                    await child.wait()
+            except TimeoutError:
+                child.kill()
+                await child.wait()
 
 
 async def main():
