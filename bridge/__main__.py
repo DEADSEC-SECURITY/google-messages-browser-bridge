@@ -9,7 +9,7 @@ import signal
 from playwright.async_api import Error, async_playwright
 
 from .api import API
-from .browser import Browser, INBOX, INBOX_OBSERVER, launch
+from .browser import Browser, INBOX_OBSERVER, launch
 from .console import Console, OWNER_ID, secure_origin
 from .pairing import Pairing
 from .store import Store
@@ -80,7 +80,6 @@ async def run(state):
             browser = Browser(page, store)
             await context.expose_binding("__apolloGoogleMessagesReceive", browser.receive)
             await context.add_init_script(INBOX_OBSERVER)
-            await page.goto(INBOX, wait_until="commit", timeout=12_000)
             async with AsyncExitStack() as servers:
                 await servers.enter_async_context(
                     await asyncio.start_unix_server(API(browser).serve, api_path, limit=16_384)

@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 import os
 import re
+from time import monotonic
 from urllib.parse import urlsplit
 
 from .store import IDENTIFIER, number
@@ -52,6 +53,7 @@ class Browser:
         self.store = store
         self.lock = asyncio.Lock()
         self.ready = False
+        self.next_inbox_retry = 0
 
     def pairing_window(self):
         return (self.store.state / "run" / "pairing.active").is_file()
@@ -119,6 +121,12 @@ class Browser:
                     return
                 await self.restore_page()
             if self.pairing_window():
+                return
+            if self.page.url == "about:blank" or self.page.url.startswith("chrome-error:"):
+                now = monotonic()
+                if now >= self.next_inbox_retry:
+                    self.next_inbox_retry = now + 15
+                    await self.page.goto(INBOX, wait_until="commit", timeout=12_000)
                 return
             await self.idle_inbox()
             snapshot = await self.snapshot()
