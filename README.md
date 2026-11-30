@@ -97,16 +97,15 @@ the selected conversation. A successful result requires a fresh outgoing bubble
 in that conversation. Check the phone after an ambiguous send before trying
 again. The optional application adapter owns human approval and batching.
 
-The bridge scrolls through the conversation list, checks Google's Archived
-view, and follows history in each conversation until the web client stops
-showing older messages. It checks incomplete histories again. Opening a thread
-for collection can mark it read. The archive records the last observed web
-boundary for each conversation. A missing boundary means coverage is unverified,
-and an observed boundary describes Google's web client at that time. For
-older bridge data, direction remains unknown until the bridge sees the message
-again and can verify its direction. Google supports one
-active paired computer at a time, and the phone must remain online for live
-activity. Attachments, group sends, account switching within a state directory,
+The bridge stays in the inbox and archives incoming SMS and RCS text from
+updates received by the paired web client. Background collection leaves
+conversations unread. An approved reply opens its conversation to verify the
+recipient and send the message.
+
+The archive continues to serve messages collected by earlier versions. The
+bridge no longer opens threads automatically to scan older history. Recent
+updates depend on the paired browser and the phone staying connected.
+Attachments, group sends, account switching within a state directory,
 and full phone backup are outside this release.
 
 ## Development and releases

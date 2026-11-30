@@ -100,6 +100,55 @@ class Store:
                     for identifier, chat_id, sender, body, stamp, outgoing in messages
                 ))
 
+    def record_observed(self, kind, records):
+        """Persist authenticated inbox updates without replacing an existing transcript."""
+        if kind not in {"conversations", "messages"} or not isinstance(records, list):
+            raise ValueError("Unexpected inbox update")
+        with self.open() as db:
+            for row in records:
+                if not isinstance(row, dict):
+                    continue
+                chat, stamp = row.get("chat"), row.get("stamp")
+                if (not isinstance(chat, str) or not IDENTIFIER.fullmatch(chat)
+                        or type(stamp) is not int or not 0 < stamp < 10 ** 14):
+                    continue
+                if kind == "conversations":
+                    self.record_observed_conversation(db, row, chat, stamp)
+                else:
+                    self.record_observed_message(db, row, chat, stamp)
+
+    @staticmethod
+    def record_observed_conversation(db, row, chat, stamp):
+        group = row.get("group")
+        title, recipient = row.get("title"), row.get("recipient")
+        if type(group) is not bool or not isinstance(title, str) or not isinstance(recipient, str):
+            return
+        recipient = number(recipient) if not group else None
+        participants = json.dumps([{"number": recipient}] if recipient else [])
+        db.execute("""INSERT INTO conversations VALUES(?,?,'sms',?,?,'',?)
+            ON CONFLICT(conversation_id) DO UPDATE SET
+                is_group=CASE WHEN excluded.is_group OR excluded.participants <> '[]'
+                    THEN excluded.is_group ELSE conversations.is_group END,
+                participants=CASE WHEN excluded.is_group OR excluded.participants <> '[]'
+                    THEN excluded.participants ELSE conversations.participants END,
+                heading=CASE WHEN ? <> '' THEN excluded.heading ELSE conversations.heading END,
+                updated_ms=max(conversations.updated_ms,excluded.updated_ms)""",
+            (chat, group, participants, (title or "Google Messages")[:120], stamp, title))
+
+    @staticmethod
+    def record_observed_message(db, row, chat, stamp):
+        identifier, text, sender = row.get("id"), row.get("text"), row.get("sender")
+        if (not isinstance(identifier, str) or not IDENTIFIER.fullmatch(identifier)
+                or not isinstance(text, str) or not text or not isinstance(sender, str)):
+            return
+        db.execute("""INSERT INTO conversations VALUES(?,1,'sms','[]',?,'',?)
+            ON CONFLICT(conversation_id) DO UPDATE SET updated_ms=max(conversations.updated_ms,excluded.updated_ms)""",
+            (chat, (sender or "Google Messages")[:120], stamp))
+        db.execute("""INSERT INTO messages VALUES(?,?,?,?,?,0,'sms')
+            ON CONFLICT(conversation_id,message_id) DO UPDATE SET is_from_me=0,
+                sender_name=CASE WHEN ? <> '' THEN excluded.sender_name ELSE messages.sender_name END""",
+            (identifier, chat, (sender or "Google Messages")[:120], text, stamp, sender))
+
     def history_boundaries(self):
         cutoff = time.time_ns() // 1_000_000 - 24 * 60 * 60 * 1000
         with self.open() as db:
